@@ -15,6 +15,7 @@ import {
 	resolveLiveVariableValue,
 	resolveLiveVariablesInText,
 } from "./live-variable-shared";
+import { renderLiveVariablesInElement } from "./reading-mode-processor";
 
 // Dispatched to force a decoration rebuild when a referenced variable changes
 // in another note (which does not itself produce a doc change in this editor).
@@ -144,13 +145,53 @@ const buildDecorations = (
 	return builder.finish();
 };
 
+const renderEmbeddedLiveVariables = (
+	root: ParentNode,
+	plugin: LiveVariables
+) => {
+	const element = root as HTMLElement;
+	if (element.matches?.(".internal-embed")) {
+		renderLiveVariablesInElement(element, plugin);
+	}
+	root.querySelectorAll<HTMLElement>(".internal-embed").forEach((embed) => {
+		renderLiveVariablesInElement(embed, plugin);
+	});
+};
+
 const liveVariableViewPlugin = (plugin: LiveVariables) =>
 	ViewPlugin.fromClass(
 		class {
 			decorations: DecorationSet;
+			private readonly embedObserver: MutationObserver;
 
 			constructor(view: EditorView) {
 				this.decorations = buildDecorations(view, plugin);
+				// Transclusions are rendered asynchronously outside the editor doc.
+				this.embedObserver = new MutationObserver((mutations) => {
+					for (const mutation of mutations) {
+						const target = mutation.target as HTMLElement;
+						const embed = target.closest?.<HTMLElement>(
+							".internal-embed"
+						);
+						if (embed) {
+							renderLiveVariablesInElement(embed, plugin);
+							continue;
+						}
+						mutation.addedNodes.forEach((node) => {
+							if (node.nodeType === Node.ELEMENT_NODE) {
+								renderEmbeddedLiveVariables(
+									node as HTMLElement,
+									plugin
+								);
+							}
+						});
+					}
+				});
+				this.embedObserver.observe(view.dom, {
+					childList: true,
+					subtree: true,
+				});
+				renderEmbeddedLiveVariables(view.dom, plugin);
 			}
 
 			update(update: ViewUpdate) {
@@ -165,6 +206,10 @@ const liveVariableViewPlugin = (plugin: LiveVariables) =>
 				) {
 					this.decorations = buildDecorations(update.view, plugin);
 				}
+			}
+
+			destroy() {
+				this.embedObserver.disconnect();
 			}
 		},
 		{
