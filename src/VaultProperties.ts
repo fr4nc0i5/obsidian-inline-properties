@@ -3,6 +3,12 @@ import { stringifyIfObj, trancateString } from "./utils";
 
 export type Properties = Record<string, unknown> | string | number | boolean | null | unknown[] | undefined;
 
+export interface ResolvedVariable {
+	file: TFile;
+	propertyPath: string[];
+	value: Properties;
+}
+
 export default class VaultProperties {
 	private app: App;
 	private properties: Properties;
@@ -16,41 +22,28 @@ export default class VaultProperties {
 		this.updateLocalKeysAndAllVariableKeys();
 	}
 
-	propertyChanged = (newProperties: FrontMatterCache | undefined) => {
-		const localObj = this.localProperties !== null &&
-			typeof this.localProperties === "object" &&
-			!Array.isArray(this.localProperties)
-			? this.localProperties
-			: undefined;
-		if (
-			Object.entries(localObj ?? {}).length !==
-			Object.entries(newProperties ?? {}).length
-		) {
-			return true;
-		}
-		for (const [newPropKey, newPropVal] of Object.entries(
-			newProperties ?? {}
-		)) {
-			if (localObj) {
-				const currentPropVal = localObj[newPropKey];
-				if (
-					JSON.stringify(currentPropVal) !==
-					JSON.stringify(newPropVal)
-				) {
-					return true;
-				}
-			}
-		}
-		return false;
+	propertyChanged = (
+		file: TFile,
+		newProperties: FrontMatterCache | undefined
+	) => {
+		const currentProperties = this.getValueByPath(
+			this.properties,
+			file.path
+		);
+		return JSON.stringify(currentProperties ?? {}) !==
+			JSON.stringify(newProperties ?? {});
 	};
 
 	private updateVaultProperties() {
 		this.properties = this.buildVaultTree();
 	}
 
-	updateProperties(file: TFile) {
+	updateProperties(file?: TFile) {
 		this.updateVaultProperties();
-		this.localProperties = this.getValueByPath(this.properties, file.path);
+		const activeFile = this.app.workspace.getActiveFile() ?? file;
+		this.localProperties = activeFile
+			? this.getValueByPath(this.properties, activeFile.path)
+			: undefined;
 		this.updateLocalKeysAndAllVariableKeys();
 	}
 
@@ -97,6 +90,79 @@ export default class VaultProperties {
 		return (
 			this.getLocalProperty(path) ??
 			this.getValueByPath(this.properties, path)
+		);
+	}
+
+	resolveVariable(path: string): ResolvedVariable | undefined {
+		const trimmed = path.trim();
+		const fileMarkerIndex = trimmed.indexOf(".md.");
+		let file: TFile | null;
+		let propertyPath: string[];
+
+		if (fileMarkerIndex >= 0) {
+			const filePath = trimmed.slice(0, fileMarkerIndex + 3);
+			const abstractFile = this.app.vault.getAbstractFileByPath(filePath);
+			file = abstractFile instanceof TFile ? abstractFile : null;
+			propertyPath = trimmed.slice(fileMarkerIndex + 4).split(".");
+		} else {
+			file = this.app.workspace.getActiveFile();
+			propertyPath = trimmed.split(".");
+		}
+
+		if (!file || propertyPath.some((key) => key.length === 0)) {
+			return undefined;
+		}
+
+		const value = this.traversePath(
+			this.getMarkdownProperties(file),
+			propertyPath
+		);
+		if (value === undefined) {
+			return undefined;
+		}
+
+		return { file, propertyPath, value };
+	}
+
+	async updateVariable(
+		variable: ResolvedVariable,
+		value: Exclude<Properties, undefined>
+	): Promise<void> {
+		const unsafeKeys = new Set(["__proto__", "prototype", "constructor"]);
+		if (variable.propertyPath.some((key) => unsafeKeys.has(key))) {
+			throw new Error("This property path cannot be edited safely.");
+		}
+		await this.app.fileManager.processFrontMatter(
+			variable.file,
+			(frontmatter: Record<string, unknown>) => {
+				const currentValue = this.traversePath(
+					frontmatter,
+					variable.propertyPath
+				);
+				if (
+					JSON.stringify(currentValue) !==
+					JSON.stringify(variable.value)
+				) {
+					throw new Error(
+						"The variable changed after the editor was opened. Reopen it and try again."
+					);
+				}
+
+				let target = frontmatter;
+				for (const key of variable.propertyPath.slice(0, -1)) {
+					const child = target[key];
+					if (
+						child === null ||
+						typeof child !== "object" ||
+						Array.isArray(child)
+					) {
+						throw new Error("The variable path is no longer valid.");
+					}
+					target = child as Record<string, unknown>;
+				}
+				target[variable.propertyPath[variable.propertyPath.length - 1]] =
+					value;
+			}
 		);
 	}
 

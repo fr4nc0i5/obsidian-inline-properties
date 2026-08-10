@@ -15,7 +15,11 @@ import {
 	resolveLiveVariableValue,
 	resolveLiveVariablesInText,
 } from "./live-variable-shared";
-import { renderLiveVariablesInElement } from "./reading-mode-processor";
+import {
+	refreshRenderedLiveVariablesInElement,
+	renderLiveVariablesInElement,
+} from "./reading-mode-processor";
+import { openVariableEditor } from "./edit-variable-modal";
 
 // Dispatched to force a decoration rebuild when a referenced variable changes
 // in another note (which does not itself produce a doc change in this editor).
@@ -28,6 +32,7 @@ export const refreshAllLiveVariables = (plugin: LiveVariables) => {
 		if (view instanceof MarkdownView) {
 			const cm = (view.editor as unknown as { cm?: EditorView }).cm;
 			cm?.dispatch({ effects: refreshLiveVariablesEffect.of() });
+			refreshRenderedLiveVariablesInElement(view.containerEl, plugin);
 		}
 	});
 };
@@ -36,7 +41,9 @@ class LiveVariableWidget extends WidgetType {
 	constructor(
 		private readonly value: string,
 		private readonly highlight: boolean,
-		private readonly source: string
+		private readonly source: string,
+		private readonly content: string,
+		private readonly plugin: LiveVariables
 	) {
 		super();
 	}
@@ -45,38 +52,47 @@ class LiveVariableWidget extends WidgetType {
 		return (
 			other.value === this.value &&
 			other.highlight === this.highlight &&
-			other.source === this.source
+			other.source === this.source &&
+			other.content === this.content
 		);
 	}
 
 	toDOM(view: EditorView): HTMLElement {
 		const span = view.dom.ownerDocument.createElement("span");
 		if (this.highlight) {
-			span.className = "lv-live-text";
+			span.classList.add("lv-live-text");
 		}
+		span.classList.add("lv-live-variable");
 		span.textContent = this.value;
-		// A single click or tap selects the whole {{variable}} source so it can
-		// be retyped/replaced immediately. We drive the selection ourselves
-		// (rather than letting the caret land somewhere inside the widget) so
-		// editing never depends on a precise click position. pointerdown covers
-		// both mouse and touch, so this works on Obsidian mobile too.
-		span.addEventListener("pointerdown", (event) => {
-			event.preventDefault();
+		span.tabIndex = 0;
+		span.setAttribute("role", "button");
+		span.setAttribute("aria-label", `Edit variable ${this.content.trim()}`);
+		const editReference = () => {
 			const pos = view.posAtDOM(span);
 			view.dispatch({
-				selection: EditorSelection.range(
-					pos,
-					pos + this.source.length
-				),
+				selection: EditorSelection.range(pos, pos + this.source.length),
 			});
 			view.focus();
+		};
+		const openEditor = () => {
+			openVariableEditor(this.plugin, this.content, editReference);
+		};
+		span.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			openEditor();
+		});
+		span.addEventListener("keydown", (event) => {
+			if (event.key === "Enter" || event.key === " ") {
+				event.preventDefault();
+				openEditor();
+			}
 		});
 		return span;
 	}
 
 	ignoreEvent(): boolean {
-		// We handle clicks ourselves (see toDOM), so keep CodeMirror from also
-		// moving the caret in response to the same event.
+		// The widget handles interaction itself, including keyboard activation.
 		return true;
 	}
 }
@@ -135,7 +151,9 @@ const buildDecorations = (
 					widget: new LiveVariableWidget(
 						value,
 						plugin.settings.highlightText,
-						match[0]
+						match[0],
+						content,
+						plugin
 					),
 				})
 			);

@@ -5,6 +5,7 @@ const metadataCacheChangeEvent = (plugin: LiveVariables) =>
 	plugin.app.metadataCache.on("changed", (file, _, cache) => {
 		const frontmatterProperties = cache.frontmatter;
 		const propertyChanged = plugin.vaultProperties.propertyChanged(
+			file,
 			frontmatterProperties
 		);
 		if (propertyChanged) {

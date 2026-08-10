@@ -8,7 +8,10 @@ import VaultProperties from "./VaultProperties";
 import metadataCacheChangeEvent from "./events/metadata-cache-change";
 import activeLeafChangeEvent from "./events/active-leaf-change";
 import { VariableSuggest } from "./suggest/variable-suggest";
-import { liveVariableExtension } from "./editor/live-variable-extension";
+import {
+	liveVariableExtension,
+	refreshAllLiveVariables,
+} from "./editor/live-variable-extension";
 import { liveVariableReadingProcessor } from "./editor/reading-mode-processor";
 
 export default class LiveVariables extends Plugin {
@@ -42,5 +45,10 @@ export default class LiveVariables extends Plugin {
 
 	async saveSettings() {
 		await this.saveData(this.settings);
+	}
+
+	refreshLiveVariables() {
+		this.vaultProperties.updateProperties();
+		refreshAllLiveVariables(this);
 	}
 }

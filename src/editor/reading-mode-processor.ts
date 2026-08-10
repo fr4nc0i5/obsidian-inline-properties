@@ -4,6 +4,7 @@ import {
 	liveVariableRegex,
 	resolveLiveVariableValue,
 } from "./live-variable-shared";
+import { openVariableEditor } from "./edit-variable-modal";
 
 const isInsideCode = (node: Node): boolean => {
 	let el = node.parentElement;
@@ -17,6 +18,49 @@ const isInsideCode = (node: Node): boolean => {
 	return false;
 };
 
+const configureVariableElement = (
+	span: HTMLElement,
+	content: string,
+	plugin: LiveVariables
+) => {
+	span.classList.add("lv-live-variable");
+	span.dataset.lvVariable = content.trim();
+	span.tabIndex = 0;
+	span.setAttribute("role", "button");
+	span.setAttribute("aria-label", `Edit variable ${content.trim()}`);
+	const openEditor = () => openVariableEditor(plugin, content);
+	span.addEventListener("click", (event) => {
+		event.preventDefault();
+		event.stopPropagation();
+		openEditor();
+	});
+	span.addEventListener("keydown", (event) => {
+		if (event.key === "Enter" || event.key === " ") {
+			event.preventDefault();
+			openEditor();
+		}
+	});
+};
+
+export const refreshRenderedLiveVariablesInElement = (
+	el: HTMLElement,
+	plugin: LiveVariables
+) => {
+	el.querySelectorAll<HTMLElement>("[data-lv-variable]").forEach((span) => {
+		const content = span.dataset.lvVariable;
+		if (!content) return;
+		const value = resolveLiveVariableValue(content, plugin.vaultProperties);
+		if (value === undefined) {
+			span.replaceWith(el.ownerDocument.createTextNode(`{{${content}}}`));
+			return;
+		}
+		if (span.textContent !== value) {
+			span.textContent = value;
+		}
+		span.classList.toggle("lv-live-text", plugin.settings.highlightText);
+	});
+};
+
 /**
  * Renders {{NAME}} tokens in a rendered Markdown DOM subtree.
  */
@@ -24,6 +68,7 @@ export const renderLiveVariablesInElement = (
 	el: HTMLElement,
 	plugin: LiveVariables
 ) => {
+	refreshRenderedLiveVariablesInElement(el, plugin);
 	const doc = el.ownerDocument;
 	const walker = doc.createTreeWalker(
 		el,
@@ -73,6 +118,7 @@ export const renderLiveVariablesInElement = (
 				span.className = "lv-live-text";
 			}
 			span.textContent = value;
+			configureVariableElement(span, content, plugin);
 			fragment.appendChild(span);
 			lastIndex = match.index + match[0].length;
 			replaced = true;
