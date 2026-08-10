@@ -95,7 +95,10 @@ export default class VaultProperties {
 
 	resolveVariable(path: string): ResolvedVariable | undefined {
 		const trimmed = path.trim();
-		const fileMarkerIndex = trimmed.indexOf(".md.");
+		// Existing autocomplete references use ".md/", while the documented
+		// form uses ".md.". Both resolve through getProperty, so editing must
+		// preserve the same compatibility.
+		const fileMarkerIndex = trimmed.search(/\.md[./]/);
 		let file: TFile | null;
 		let propertyPath: string[];
 
