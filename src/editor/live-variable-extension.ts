@@ -13,8 +13,14 @@ import {
 	isKnownVariable,
 	liveVariableRegex,
 	resolveLiveVariableValue,
-	resolveLiveVariablesInText,
+	getLiveVariableClipboardText,
 } from "./live-variable-shared";
+import {
+	handleCodeBlockCopy,
+	refreshRenderedLiveVariablesInElement,
+	renderLiveVariablesInElement,
+} from "./reading-mode-processor";
+import { openVariableEditor } from "./edit-variable-modal";
 
 // Dispatched to force a decoration rebuild when a referenced variable changes
 // in another note (which does not itself produce a doc change in this editor).
@@ -27,6 +33,12 @@ export const refreshAllLiveVariables = (plugin: LiveVariables) => {
 		if (view instanceof MarkdownView) {
 			const cm = (view.editor as unknown as { cm?: EditorView }).cm;
 			cm?.dispatch({ effects: refreshLiveVariablesEffect.of() });
+			refreshRenderedLiveVariablesInElement(view.containerEl, plugin);
+			view.containerEl
+				.querySelectorAll<HTMLElement>(".internal-embed")
+				.forEach((embed) => {
+					renderLiveVariablesInElement(embed, plugin);
+				});
 		}
 	});
 };
@@ -35,7 +47,9 @@ class LiveVariableWidget extends WidgetType {
 	constructor(
 		private readonly value: string,
 		private readonly highlight: boolean,
-		private readonly source: string
+		private readonly source: string,
+		private readonly content: string,
+		private readonly plugin: LiveVariables
 	) {
 		super();
 	}
@@ -44,38 +58,47 @@ class LiveVariableWidget extends WidgetType {
 		return (
 			other.value === this.value &&
 			other.highlight === this.highlight &&
-			other.source === this.source
+			other.source === this.source &&
+			other.content === this.content
 		);
 	}
 
 	toDOM(view: EditorView): HTMLElement {
 		const span = view.dom.ownerDocument.createElement("span");
 		if (this.highlight) {
-			span.className = "lv-live-text";
+			span.classList.add("lv-live-text");
 		}
+		span.classList.add("lv-live-variable");
 		span.textContent = this.value;
-		// A single click or tap selects the whole {{variable}} source so it can
-		// be retyped/replaced immediately. We drive the selection ourselves
-		// (rather than letting the caret land somewhere inside the widget) so
-		// editing never depends on a precise click position. pointerdown covers
-		// both mouse and touch, so this works on Obsidian mobile too.
-		span.addEventListener("pointerdown", (event) => {
-			event.preventDefault();
+		span.tabIndex = 0;
+		span.setAttribute("role", "button");
+		span.setAttribute("aria-label", `Edit variable ${this.content.trim()}`);
+		const editReference = () => {
 			const pos = view.posAtDOM(span);
 			view.dispatch({
-				selection: EditorSelection.range(
-					pos,
-					pos + this.source.length
-				),
+				selection: EditorSelection.range(pos, pos + this.source.length),
 			});
 			view.focus();
+		};
+		const openEditor = () => {
+			openVariableEditor(this.plugin, this.content, editReference);
+		};
+		span.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			openEditor();
+		});
+		span.addEventListener("keydown", (event) => {
+			if (event.key === "Enter" || event.key === " ") {
+				event.preventDefault();
+				openEditor();
+			}
 		});
 		return span;
 	}
 
 	ignoreEvent(): boolean {
-		// We handle clicks ourselves (see toDOM), so keep CodeMirror from also
-		// moving the caret in response to the same event.
+		// The widget handles interaction itself, including keyboard activation.
 		return true;
 	}
 }
@@ -134,7 +157,9 @@ const buildDecorations = (
 					widget: new LiveVariableWidget(
 						value,
 						plugin.settings.highlightText,
-						match[0]
+						match[0],
+						content,
+						plugin
 					),
 				})
 			);
@@ -144,13 +169,61 @@ const buildDecorations = (
 	return builder.finish();
 };
 
+const renderEmbeddedLiveVariables = (
+	root: ParentNode,
+	plugin: LiveVariables
+) => {
+	const element = root as HTMLElement;
+	if (element.matches?.(".internal-embed")) {
+		renderLiveVariablesInElement(element, plugin);
+	}
+	root.querySelectorAll<HTMLElement>(".internal-embed").forEach((embed) => {
+		renderLiveVariablesInElement(embed, plugin);
+	});
+};
+
 const liveVariableViewPlugin = (plugin: LiveVariables) =>
 	ViewPlugin.fromClass(
 		class {
 			decorations: DecorationSet;
+			private readonly embedObserver: MutationObserver;
+			private readonly codeBlockCopyHandler: (event: MouseEvent) => void;
+			private readonly viewDom: HTMLElement;
 
 			constructor(view: EditorView) {
 				this.decorations = buildDecorations(view, plugin);
+				this.viewDom = view.dom;
+				this.codeBlockCopyHandler = (event) =>
+					handleCodeBlockCopy(event, plugin, view);
+				view.dom.addEventListener("click", this.codeBlockCopyHandler, {
+					capture: true,
+				});
+				// Transclusions are rendered asynchronously outside the editor doc.
+				this.embedObserver = new MutationObserver((mutations) => {
+					for (const mutation of mutations) {
+						const target = mutation.target as HTMLElement;
+						const embed = target.closest?.<HTMLElement>(
+							".internal-embed"
+						);
+						if (embed) {
+							renderLiveVariablesInElement(embed, plugin);
+							continue;
+						}
+						mutation.addedNodes.forEach((node) => {
+							if (node.nodeType === Node.ELEMENT_NODE) {
+								renderEmbeddedLiveVariables(
+									node as HTMLElement,
+									plugin
+								);
+							}
+						});
+					}
+				});
+				this.embedObserver.observe(view.dom, {
+					childList: true,
+					subtree: true,
+				});
+				renderEmbeddedLiveVariables(view.dom, plugin);
 			}
 
 			update(update: ViewUpdate) {
@@ -166,6 +239,17 @@ const liveVariableViewPlugin = (plugin: LiveVariables) =>
 					this.decorations = buildDecorations(update.view, plugin);
 				}
 			}
+
+			destroy() {
+				this.embedObserver.disconnect();
+				// The view owns this listener rather than Obsidian's component tree.
+				// Remove it explicitly when CodeMirror destroys the view plugin.
+				this.viewDom.removeEventListener(
+					"click",
+					this.codeBlockCopyHandler,
+					{ capture: true }
+				);
+			}
 		},
 		{
 			decorations: (instance) => instance.decorations,
@@ -176,10 +260,11 @@ const liveVariableViewPlugin = (plugin: LiveVariables) =>
 // the editor, so {{NAME}} comes out as its value (honors the opt-out setting).
 const liveVariableClipboardFilter = (plugin: LiveVariables) =>
 	EditorView.clipboardOutputFilter.of((text) => {
-		if (!plugin.settings.copyResolvedValues) {
-			return text;
-		}
-		return resolveLiveVariablesInText(text, plugin.vaultProperties);
+		return getLiveVariableClipboardText(
+			text,
+			plugin.settings.copyResolvedValues,
+			plugin.vaultProperties
+		);
 	});
 
 export const liveVariableExtension = (plugin: LiveVariables) => [

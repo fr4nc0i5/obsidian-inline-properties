@@ -48,7 +48,7 @@ const LiveVariablesReactSettingTab: FC<LiveVariableReactSettingTabProps> = ({
 			<Setting
 				className="setting-item"
 				name="Copy resolved values"
-				desc="When copying text from the editor, replace {{variables}} with their current value instead of the raw syntax."
+				desc="When copying from notes or code blocks, replace {{variables}} with their current value instead of the raw syntax."
 				style={{ borderBottom: "0.5px solid var(--background-modifier-border)" }}
 			>
 				<Setting.Checkbox

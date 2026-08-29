@@ -1,11 +1,13 @@
 {
 	"name": "obsidian-sample-plugin",
-	"version": "1.0.0",
+	"version": "1.0.9",
 	"description": "This is a sample plugin for Obsidian (https://obsidian.md)",
 	"main": "main.js",
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
 		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+		"test": "node tests/run-tests.mjs",
+		"bench:massive-vault": "node --expose-gc benchmarks/run-massive-vault.mjs",
 		"lint": "eslint .",
 		"lint:fix": "eslint . --fix",
 		"deadcode": "npx --yes knip",

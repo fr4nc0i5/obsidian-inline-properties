@@ -3,100 +3,224 @@ import { stringifyIfObj, trancateString } from "./utils";
 
 export type Properties = Record<string, unknown> | string | number | boolean | null | unknown[] | undefined;
 
+export interface ResolvedVariable {
+	file: TFile;
+	propertyPath: string[];
+	value: Properties;
+}
+
+interface IndexedFile {
+	file: TFile;
+	properties: Properties;
+	candidateKeys: string[];
+	propertyCount: number;
+}
+
+interface ParsedVaultReference {
+	filePath: string;
+	propertyPath: string[];
+}
+
+const hasVariableValue = (value: Properties): boolean => {
+	if (value === undefined || value === null) {
+		return false;
+	}
+	return typeof value !== "object" || Array.isArray(value);
+};
+
 export default class VaultProperties {
 	private app: App;
-	private properties: Properties;
+	private files = new Map<string, IndexedFile>();
+	private vaultCandidateKeys = new Set<string>();
+	private indexedPropertyCount = 0;
 	private localProperties: Properties;
-	private localKeysAndAllVariableKeys: string[];
-	private localKeys: string[];
+	private localFilePath: string | undefined;
+	private localKeys = new Set<string>();
+	private localCandidateKeys: string[] = [];
 
 	constructor(app: App) {
 		this.app = app;
-		this.updateVaultProperties();
-		this.updateLocalKeysAndAllVariableKeys();
+		this.rebuildIndex();
 	}
 
-	propertyChanged = (newProperties: FrontMatterCache | undefined) => {
-		const localObj = this.localProperties !== null &&
-			typeof this.localProperties === "object" &&
-			!Array.isArray(this.localProperties)
-			? this.localProperties
-			: undefined;
-		if (
-			Object.entries(localObj ?? {}).length !==
-			Object.entries(newProperties ?? {}).length
-		) {
-			return true;
-		}
-		for (const [newPropKey, newPropVal] of Object.entries(
-			newProperties ?? {}
-		)) {
-			if (localObj) {
-				const currentPropVal = localObj[newPropKey];
-				if (
-					JSON.stringify(currentPropVal) !==
-					JSON.stringify(newPropVal)
-				) {
-					return true;
-				}
-			}
-		}
-		return false;
-	};
-
-	private updateVaultProperties() {
-		this.properties = this.buildVaultTree();
-	}
-
-	updateProperties(file: TFile) {
-		this.updateVaultProperties();
-		this.localProperties = this.getValueByPath(this.properties, file.path);
-		this.updateLocalKeysAndAllVariableKeys();
-	}
-
-	private buildVaultTree(): Properties {
-		const tree: Properties = {};
+	rebuildIndex() {
+		this.files.clear();
+		this.vaultCandidateKeys.clear();
+		this.indexedPropertyCount = 0;
 		for (const file of this.app.vault.getMarkdownFiles()) {
-			this.setAtPath(
-				tree as Record<string, Properties>,
-				file.path,
-				this.getMarkdownProperties(file)
-			);
+			this.indexFile(file);
 		}
-		return tree;
+		this.updateLocalProperties();
 	}
 
-	private setAtPath(
-		obj: Record<string, Properties>,
-		filePath: string,
-		value: Properties
-	) {
-		const parts = filePath.split("/");
-		let current = obj;
-		for (let i = 0; i < parts.length - 1; i++) {
-			if (
-				typeof current[parts[i]] !== "object" ||
-				current[parts[i]] === null
-			) {
-				current[parts[i]] = {};
+	propertyChanged = (
+		file: TFile,
+		newProperties: FrontMatterCache | undefined
+	) =>
+		JSON.stringify(this.files.get(file.path)?.properties ?? {}) !==
+		JSON.stringify(newProperties ?? {});
+
+	updateFile(file: TFile) {
+		this.removeFile(file.path);
+		this.indexFile(file);
+		if (this.app.workspace.getActiveFile()?.path === file.path) {
+			this.updateLocalProperties(file);
+		}
+	}
+
+	removeFile(filePath: string) {
+		const indexedFile = this.files.get(filePath);
+		if (!indexedFile) {
+			return;
+		}
+		for (const key of indexedFile.candidateKeys) {
+			this.vaultCandidateKeys.delete(key);
+		}
+		this.indexedPropertyCount -= indexedFile.propertyCount;
+		this.files.delete(filePath);
+		if (this.localFilePath === filePath) {
+			this.localProperties = undefined;
+			this.localFilePath = undefined;
+			this.localKeys.clear();
+			this.localCandidateKeys = [];
+		}
+	}
+
+	renameFile(file: TFile, oldPath: string) {
+		this.removeFile(oldPath);
+		if (file.extension === "md") {
+			this.indexFile(file);
+		}
+		if (
+			file.extension === "md" &&
+			this.app.workspace.getActiveFile()?.path === file.path
+		) {
+			this.updateLocalProperties(file);
+		}
+	}
+
+	updateLocalProperties(file?: TFile) {
+		const activeFile = file ?? this.app.workspace.getActiveFile();
+		this.localFilePath = activeFile?.path;
+		this.localProperties = activeFile
+			? this.getMarkdownProperties(activeFile)
+			: undefined;
+		this.localKeys.clear();
+		this.localCandidateKeys = [];
+
+		this.walkProperties(this.localProperties, (propertyPath, value) => {
+			const key = propertyPath.join(".");
+			this.localKeys.add(key);
+			if (hasVariableValue(value)) {
+				this.localCandidateKeys.push(key);
 			}
-			current = current[parts[i]] as Record<string, Properties>;
-		}
-		current[parts[parts.length - 1]] = value;
-	}
-
-	private getMarkdownProperties(file: TFile): Properties {
-		return this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+		});
 	}
 
 	getLocalProperty(key: string): Properties {
-		return this.getLocalValueByPath(this.localProperties, key);
+		return this.traversePath(this.localProperties, key.split("."));
 	}
 
 	getProperty(path: string): Properties {
-		return (
-			this.getLocalProperty(path) ??
-			this.getValueByPath(this.properties, path)
+		const localProperty = this.getLocalProperty(path);
+		if (localProperty !== undefined && localProperty !== null) {
+			return localProperty;
+		}
+		const reference = this.parseVaultReference(path);
+		if (!reference) {
+			return undefined;
+		}
+		return this.traversePath(
+			this.files.get(reference.filePath)?.properties,
+			reference.propertyPath
+		);
+	}
+
+	hasProperty(path: string): boolean {
+		const trimmed = path.trim();
+		if (this.localKeys.has(trimmed)) {
+			return true;
+		}
+		const reference = this.parseVaultReference(trimmed);
+		if (!reference) {
+			return false;
+		}
+		return this.hasPath(
+			this.files.get(reference.filePath)?.properties,
+			reference.propertyPath
+		);
+	}
+
+	resolveVariable(path: string): ResolvedVariable | undefined {
+		const trimmed = path.trim();
+		const reference = this.parseVaultReference(trimmed);
+		if (reference) {
+			const indexedFile = this.files.get(reference.filePath);
+			const value = this.traversePath(
+				indexedFile?.properties,
+				reference.propertyPath
+			);
+			if (!indexedFile || value === undefined) {
+				return undefined;
+			}
+			return {
+				file: indexedFile.file,
+				propertyPath: reference.propertyPath,
+				value,
+			};
+		}
+
+		const file = this.app.workspace.getActiveFile();
+		const propertyPath = trimmed.split(".");
+		if (!file || propertyPath.some((property) => property.length === 0)) {
+			return undefined;
+		}
+		const value = this.traversePath(
+			this.getMarkdownProperties(file),
+			propertyPath
+		);
+		return value === undefined ? undefined : { file, propertyPath, value };
+	}
+
+	async updateVariable(
+		variable: ResolvedVariable,
+		value: Exclude<Properties, undefined>
+	): Promise<void> {
+		const unsafeKeys = new Set(["__proto__", "prototype", "constructor"]);
+		if (variable.propertyPath.some((key) => unsafeKeys.has(key))) {
+			throw new Error("This property path cannot be edited safely.");
+		}
+		await this.app.fileManager.processFrontMatter(
+			variable.file,
+			(frontmatter: Record<string, unknown>) => {
+				const currentValue = this.traversePath(
+					frontmatter,
+					variable.propertyPath
+				);
+				if (
+					JSON.stringify(currentValue) !==
+					JSON.stringify(variable.value)
+				) {
+					throw new Error(
+						"The variable changed after the editor was opened. Reopen it and try again."
+					);
+				}
+
+				let target = frontmatter;
+				for (const key of variable.propertyPath.slice(0, -1)) {
+					const child = target[key];
+					if (
+						child === null ||
+						typeof child !== "object" ||
+						Array.isArray(child)
+					) {
+						throw new Error("The variable path is no longer valid.");
+					}
+					target = child as Record<string, unknown>;
+				}
+				target[variable.propertyPath[variable.propertyPath.length - 1]] =
+					value;
+			}
 		);
 	}
 
@@ -104,20 +228,111 @@ export default class VaultProperties {
 		return this.localProperties;
 	}
 
-	private getValueByPath(obj: Properties, path: string): Properties {
-		const isFolder = !path.contains(".md");
-		const keys: string[] = [];
-		if (isFolder) {
-			keys.push(...path.split("/"));
-		} else {
-			const [fileTreePath, propertyPath] = path.split(".md");
-			if (fileTreePath) keys.push(...(fileTreePath + ".md").split("/"));
-			if (propertyPath) keys.push(...propertyPath.slice(1).split("."));
-		}
-		return this.traversePath(obj, keys) ?? {};
+	getVariableCandidateKeys(): string[] {
+		return [...this.localCandidateKeys, ...this.vaultCandidateKeys];
 	}
 
-	private traversePath(obj: Properties, keys: string[]) {
+	getIndexedPathCount(): number {
+		return this.localKeys.size + this.indexedPropertyCount;
+	}
+
+	getPropertyPreview(path: string) {
+		const value = this.getProperty(path);
+		return value ? trancateString(stringifyIfObj(value), 50) : "no value";
+	}
+
+	private indexFile(file: TFile) {
+		if (this.files.has(file.path)) {
+			this.removeFile(file.path);
+		}
+		const properties = this.getMarkdownProperties(file);
+		const candidateKeys: string[] = [];
+		let propertyCount = 0;
+
+		this.walkProperties(properties, (propertyPath, value) => {
+			propertyCount++;
+			if (hasVariableValue(value)) {
+				const key = `${file.path}/${propertyPath.join(".")}`;
+				candidateKeys.push(key);
+				this.vaultCandidateKeys.add(key);
+			}
+		});
+		this.indexedPropertyCount += propertyCount;
+		this.files.set(file.path, {
+			file,
+			properties,
+			candidateKeys,
+			propertyCount,
+		});
+	}
+
+	private walkProperties(
+		properties: Properties,
+		visit: (propertyPath: string[], value: Properties) => void,
+		parentPath: string[] = []
+	) {
+		if (
+			properties === null ||
+			properties === undefined ||
+			typeof properties !== "object" ||
+			Array.isArray(properties)
+		) {
+			return;
+		}
+
+		for (const [property, value] of Object.entries(properties)) {
+			const propertyPath = [...parentPath, property];
+			visit(propertyPath, value as Properties);
+			if (
+				value !== null &&
+				typeof value === "object" &&
+				!Array.isArray(value)
+			) {
+				this.walkProperties(value as Properties, visit, propertyPath);
+			}
+		}
+	}
+
+	private getMarkdownProperties(file: TFile): Properties {
+		return this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+	}
+
+	private parseVaultReference(path: string): ParsedVaultReference | undefined {
+		const markerIndex = Math.max(
+			path.lastIndexOf(".md."),
+			path.lastIndexOf(".md/")
+		);
+		if (markerIndex < 0) {
+			return undefined;
+		}
+		const propertyPath = path.slice(markerIndex + 4).split(".");
+		if (propertyPath.some((key) => !key)) {
+			return undefined;
+		}
+		return {
+			filePath: path.slice(0, markerIndex + 3),
+			propertyPath,
+		};
+	}
+
+	private hasPath(obj: Properties, keys: string[]): boolean {
+		let result: Properties = obj;
+		for (const key of keys) {
+			if (
+				result === null ||
+				result === undefined ||
+				typeof result !== "object" ||
+				Array.isArray(result) ||
+				!Object.prototype.hasOwnProperty.call(result, key)
+			) {
+				return false;
+			}
+			result = (result as Record<string, Properties>)[key];
+		}
+		return true;
+	}
+
+	private traversePath(obj: Properties, keys: string[]): Properties {
 		let result: Properties = obj;
 		for (const key of keys) {
 			if (
@@ -125,7 +340,7 @@ export default class VaultProperties {
 				result !== undefined &&
 				typeof result === "object" &&
 				!Array.isArray(result) &&
-				key in result
+				Object.prototype.hasOwnProperty.call(result, key)
 			) {
 				result = (result as Record<string, Properties>)[key];
 			} else {
@@ -133,53 +348,5 @@ export default class VaultProperties {
 			}
 		}
 		return result;
-	}
-
-	private getLocalValueByPath(
-		localProperties: Properties,
-		path: string
-	): Properties {
-		const keys = path.split(".");
-		return this.traversePath(localProperties, keys);
-	}
-
-	updateLocalKeysAndAllVariableKeys() {
-		this.localKeys = this.getAllPaths(this.getLocalProperties(), "", true);
-		this.localKeysAndAllVariableKeys = [
-			...this.localKeys,
-			...this.getAllPaths(this.properties),
-		];
-	}
-
-	getLocalKeysAndAllVariableKeys() {
-		return this.localKeysAndAllVariableKeys;
-	}
-
-	private getAllPaths(
-		obj: Properties,
-		parentPath = "",
-		local?: boolean
-	): string[] {
-		const isNestedProperty = parentPath.contains(".md/") || local;
-		const separator = isNestedProperty ? "." : "/";
-		let paths: string[] = [];
-
-		for (const [key, value] of Object.entries(obj ?? {})) {
-			const fullPath = parentPath
-				? `${parentPath}${separator}${key}`
-				: key;
-
-			paths.push(fullPath);
-
-			if (value !== null && typeof value === "object") {
-				paths = [...paths, ...this.getAllPaths(value as Properties, fullPath, local)];
-			}
-		}
-		return paths;
-	}
-
-	getPropertyPreview(path: string) {
-		const value = this.getProperty(path);
-		return value ? trancateString(stringifyIfObj(value), 50) : "no value";
 	}
 }

@@ -10,7 +10,7 @@ export const isKnownVariable = (
 	const trimmed = content.trim();
 	return (
 		trimmed.length > 0 &&
-		vaultProperties.getLocalKeysAndAllVariableKeys().includes(trimmed)
+		vaultProperties.hasProperty(trimmed)
 	);
 };
 
@@ -34,3 +34,13 @@ export const resolveLiveVariablesInText = (
 		return resolveLiveVariableValue(content, vaultProperties) ?? token;
 	});
 };
+
+/** Applies the Copy resolved values setting to raw Markdown text. */
+export const getLiveVariableClipboardText = (
+	text: string,
+	copyResolvedValues: boolean,
+	vaultProperties: VaultProperties
+): string =>
+	copyResolvedValues
+		? resolveLiveVariablesInText(text, vaultProperties)
+		: text;

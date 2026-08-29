@@ -83,6 +83,39 @@ If your plugin does not need CSS, delete this file.
 	/* font-weight: bold; */
 }
 
+.lv-live-variable {
+	cursor: pointer;
+}
+
+.lv-live-variable:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 2px;
+}
+
+.lv-variable-edit-value .setting-item-control,
+.lv-variable-edit-value input,
+.lv-variable-edit-value textarea {
+	width: 100%;
+}
+
+.lv-variable-edit-value textarea {
+	font-family: var(--font-monospace);
+	resize: vertical;
+}
+
+.lv-variable-edit-error:not(:empty) {
+	color: var(--text-error);
+	margin: var(--size-4-2) 0;
+}
+
+.lv-variable-edit-actions .setting-item-info {
+	display: none;
+}
+
+.lv-variable-edit-actions .setting-item-control {
+	flex-wrap: wrap;
+}
+
 .lv-suggest-title {
 	display: flex;
 	align-items: baseline;
