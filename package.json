@@ -1,6 +1,6 @@
 {
 	"name": "inline-properties",
-	"version": "1.0.9",
+	"version": "1.0.10",
 	"description": "Reference note properties as inline variables anywhere in your vault using {{variable}} syntax.",
 	"main": "main.js",
 	"scripts": {
