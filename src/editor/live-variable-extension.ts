@@ -64,7 +64,7 @@ class LiveVariableWidget extends WidgetType {
 	}
 
 	toDOM(view: EditorView): HTMLElement {
-		const span = view.dom.ownerDocument.createElement("span");
+		const span = view.dom.ownerDocument.createEl("span");
 		if (this.highlight) {
 			span.classList.add("lv-live-text");
 		}

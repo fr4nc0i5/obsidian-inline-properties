@@ -24,10 +24,12 @@ interface SyntheticVault {
 
 // Obsidian supplies this compatibility helper at runtime.
 if (!String.prototype.contains) {
-	String.prototype.contains = String.prototype.includes;
+	String.prototype.contains = function (this: string, target: string): boolean {
+		return this.includes(target);
+	};
 }
 
-const forceGc = () => global.gc?.();
+const forceGc = (): void => (globalThis as { gc?: () => void }).gc?.();
 
 const elapsed = (operation: () => void): number => {
 	const start = performance.now();
@@ -121,8 +123,8 @@ export const runMassiveVaultBenchmark = (
 	const initialIndexMs = elapsed(() => {
 		vaultProperties = new VaultProperties(synthetic.app);
 	});
-	const referenceFile = synthetic.files[synthetic.files.length - 1];
-	const expectedField0 = synthetic.frontmatter.get(referenceFile.path)?.field0;
+	const referenceFile: TFile = synthetic.files[synthetic.files.length - 1];
+	const expectedField0: unknown = synthetic.frontmatter.get(referenceFile.path)?.field0;
 	expect(
 		vaultProperties.getProperty(`${referenceFile.path}/field0`) ===
 			expectedField0,

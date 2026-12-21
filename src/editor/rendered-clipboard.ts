@@ -85,20 +85,22 @@ export const getRawRenderedClipboardPayload = (
 		return undefined;
 	}
 
-	const container = document.createElement("div");
+	const container = document.createEl("div");
 	for (let index = 0; index < selection.rangeCount; index += 1) {
 		const range = selection.getRangeAt(index);
 		if (range.collapsed) continue;
 		if (container.childNodes.length > 0) {
-			container.appendChild(document.createElement("br"));
+			container.appendChild(document.createEl("br"));
 		}
 		container.appendChild(cloneRawSelectionRange(range));
 	}
 
-	container.style.position = "fixed";
-	container.style.insetInlineStart = "-100000px";
-	container.style.top = "0";
-	container.style.pointerEvents = "none";
+	container.setCssStyles({
+		position: "fixed",
+		insetInlineStart: "-100000px",
+		top: "0",
+		pointerEvents: "none",
+	});
 	document.body.appendChild(container);
 	const text = container.innerText || container.textContent || "";
 	container.remove();
