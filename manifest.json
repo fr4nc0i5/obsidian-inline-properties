@@ -4,7 +4,7 @@
 	"version": "1.0.9",
 	"minAppVersion": "1.4.4",
 	"description": "Reference note properties as inline variables anywhere in your vault using {{variable}} syntax.",
-	"author": "Zizouet",
-	"authorUrl": "https://github.com/Zizouet",
+	"author": "fr4nc0i5",
+	"authorUrl": "https://github.com/fr4nc0i5",
 	"isDesktopOnly": false
 }
