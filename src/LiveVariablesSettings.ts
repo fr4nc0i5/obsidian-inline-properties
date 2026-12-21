@@ -1,7 +1,5 @@
-import { App, PluginSettingTab, SettingDefinitionItem } from "obsidian";
+import { App, PluginSettingTab, Setting, SettingDefinitionItem } from "obsidian";
 import LiveVariable from "./main";
-import { createRoot, Root } from "react-dom/client";
-import LiveVariablesReactSettingTab from "./components/LiveVariableReactSettingTab";
 
 export interface LiveVariablesSettings {
 	highlightText: boolean;
@@ -17,12 +15,10 @@ export const DEFAULT_SETTINGS: LiveVariablesSettings = {
 
 export class LiveVariablesSettingTab extends PluginSettingTab {
 	plugin: LiveVariable;
-	root: Root | null;
 
 	constructor(app: App, plugin: LiveVariable) {
 		super(app, plugin);
 		this.plugin = plugin;
-		this.root = createRoot(this.containerEl);
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
@@ -55,12 +51,24 @@ export class LiveVariablesSettingTab extends PluginSettingTab {
 	}
 
 	display(): void {
-		this.renderReactSettingTab();
-	}
+		const { containerEl } = this;
+		containerEl.empty();
 
-	renderReactSettingTab() {
-		this.root?.render(
-			<LiveVariablesReactSettingTab plugin={this.plugin} />
-		);
+		new Setting(containerEl).setName("Live variables").setHeading();
+
+		for (const def of this.getSettingDefinitions()) {
+			if (!("control" in def)) continue;
+			const control = def.control;
+			if (control?.type !== "toggle") continue;
+			const key = control.key as keyof LiveVariablesSettings;
+			new Setting(containerEl)
+				.setName(def.name)
+				.setDesc(def.desc ?? "")
+				.addToggle((toggle) =>
+					toggle
+						.setValue(this.plugin.settings[key])
+						.onChange((value) => this.setControlValue(key, value))
+				);
+		}
 	}
 }

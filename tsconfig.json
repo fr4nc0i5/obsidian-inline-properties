@@ -16,7 +16,6 @@
 		"isolatedModules": true,
 
 		"strictNullChecks": true,
-		"jsx": "react-jsx",
 		"lib": ["DOM", "es2021"],
 		"types": ["node"]
 	},
