@@ -2,7 +2,7 @@ import eslint from "@eslint/js";
 import tsParser from "@typescript-eslint/parser";
 import tsPlugin from "@typescript-eslint/eslint-plugin";
 import unusedImports from "eslint-plugin-unused-imports";
-import stylisticJs from "@stylistic/eslint-plugin-js";
+import stylistic from "@stylistic/eslint-plugin";
 
 export default [
   {
@@ -31,7 +31,7 @@ export default [
     plugins: {
       "@typescript-eslint": tsPlugin,
       "unused-imports": unusedImports,
-      "@stylistic/js": stylisticJs,
+      "@stylistic": stylistic,
     },
     rules: {
       // TypeScript Strict Rules
@@ -59,8 +59,8 @@ export default [
       ],
 
       // Code Style Strictness
-      "@stylistic/js/semi": ["error", "always"],
-      "@stylistic/js/quotes": ["error", "double"],
+      "@stylistic/semi": ["error", "always"],
+      "@stylistic/quotes": ["error", "double"],
       
       // General Code Quality
       "eqeqeq": ["error", "always"],
