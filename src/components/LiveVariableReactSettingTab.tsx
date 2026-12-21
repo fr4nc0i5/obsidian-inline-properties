@@ -11,11 +11,16 @@ const LiveVariablesReactSettingTab: FC<LiveVariableReactSettingTabProps> = ({
 }) => {
 	const [highlightText, setHighlightText] = useState<boolean>(false);
 	const [copyResolvedValues, setCopyResolvedValues] = useState<boolean>(true);
+	const [updateVariablePathsOnRename, setUpdateVariablePathsOnRename] =
+		useState<boolean>(true);
 
 	useEffect(() => {
 		void plugin.loadSettings().then(() => {
 			setHighlightText(plugin.settings.highlightText);
 			setCopyResolvedValues(plugin.settings.copyResolvedValues);
+			setUpdateVariablePathsOnRename(
+				plugin.settings.updateVariablePathsOnRename
+			);
 		});
 	}, []);
 
@@ -28,6 +33,12 @@ const LiveVariablesReactSettingTab: FC<LiveVariableReactSettingTabProps> = ({
 	const updateCopyResolvedValues = (newValue: boolean) => {
 		setCopyResolvedValues(newValue);
 		plugin.settings.copyResolvedValues = newValue;
+		void plugin.saveSettings();
+	};
+
+	const updateUpdateVariablePathsOnRename = (newValue: boolean) => {
+		setUpdateVariablePathsOnRename(newValue);
+		plugin.settings.updateVariablePathsOnRename = newValue;
 		void plugin.saveSettings();
 	};
 
@@ -54,6 +65,17 @@ const LiveVariablesReactSettingTab: FC<LiveVariableReactSettingTabProps> = ({
 				<Setting.Checkbox
 					checked={copyResolvedValues}
 					onChange={updateCopyResolvedValues}
+				/>
+			</Setting>
+			<Setting
+				className="setting-item"
+				name="Update variable paths on rename"
+				desc="When a note or folder is renamed or moved, rewrite {{Path/Note.md.property}} variables in other notes to the new path."
+				style={{ borderBottom: "0.5px solid var(--background-modifier-border)" }}
+			>
+				<Setting.Checkbox
+					checked={updateVariablePathsOnRename}
+					onChange={updateUpdateVariablePathsOnRename}
 				/>
 			</Setting>
 		</div>

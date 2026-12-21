@@ -4,7 +4,7 @@ export class TFile {
 	path: string;
 	extension: string;
 
-	constructor(path: string) {
+	constructor(path = "") {
 		this.path = path;
 		this.extension = path.split(".").pop() ?? "";
 	}

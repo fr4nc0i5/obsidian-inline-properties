@@ -6,11 +6,13 @@ import LiveVariablesReactSettingTab from "./components/LiveVariableReactSettingT
 export interface LiveVariablesSettings {
 	highlightText: boolean;
 	copyResolvedValues: boolean;
+	updateVariablePathsOnRename: boolean;
 }
 
 export const DEFAULT_SETTINGS: LiveVariablesSettings = {
 	highlightText: false,
 	copyResolvedValues: true,
+	updateVariablePathsOnRename: true,
 };
 
 export class LiveVariablesSettingTab extends PluginSettingTab {
@@ -34,6 +36,11 @@ export class LiveVariablesSettingTab extends PluginSettingTab {
 				name: "Copy resolved values",
 				desc: "When copying from notes or code blocks, replace {{variables}} with their current value instead of the raw syntax.",
 				control: { type: "toggle", key: "copyResolvedValues" },
+			},
+			{
+				name: "Update variable paths on rename",
+				desc: "When a note or folder is renamed or moved, rewrite {{Path/Note.md.property}} variables in other notes to the new path.",
+				control: { type: "toggle", key: "updateVariablePathsOnRename" },
 			},
 		];
 	}
