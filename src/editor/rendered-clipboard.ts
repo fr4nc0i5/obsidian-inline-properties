@@ -85,12 +85,12 @@ export const getRawRenderedClipboardPayload = (
 		return undefined;
 	}
 
-	const container = document.createEl("div");
+	const container = createDiv();
 	for (let index = 0; index < selection.rangeCount; index += 1) {
 		const range = selection.getRangeAt(index);
 		if (range.collapsed) continue;
 		if (container.childNodes.length > 0) {
-			container.appendChild(document.createEl("br"));
+			container.appendChild(createEl("br"));
 		}
 		container.appendChild(cloneRawSelectionRange(range));
 	}

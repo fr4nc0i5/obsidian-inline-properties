@@ -80,7 +80,7 @@ export class EditVariableModal extends Modal {
 			});
 		}
 
-		this.errorEl = this.contentEl.ownerDocument.createEl("div");
+		this.errorEl = createDiv();
 		this.errorEl.className = "lv-variable-edit-error";
 		this.errorEl.setAttribute("role", "alert");
 		this.contentEl.appendChild(this.errorEl);

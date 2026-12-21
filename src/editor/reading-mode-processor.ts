@@ -211,7 +211,7 @@ export const renderLiveVariablesInElement = (
 					)
 				);
 			}
-			const span = doc.createEl("span");
+			const span = createSpan();
 			if (plugin.settings.highlightText) {
 				span.className = "lv-live-text";
 			}
