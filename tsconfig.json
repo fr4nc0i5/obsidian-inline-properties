@@ -1,6 +1,7 @@
 {
 	"compilerOptions": {
-		"baseUrl": ".",
+		"paths": { "src/*": ["./src/*"] },
+		"strict": false,
 		"inlineSourceMap": true,
 		"allowSyntheticDefaultImports": true,
 		"inlineSources": true,
@@ -10,13 +11,14 @@
 		"noImplicitAny": true,
 		"noUnusedLocals": true,
 		"noUnusedParameters": true,
-		"moduleResolution": "node",
+		"moduleResolution": "bundler",
 		"importHelpers": true,
 		"isolatedModules": true,
 
 		"strictNullChecks": true,
 		"jsx": "react-jsx",
-		"lib": ["DOM", "es2021"]
+		"lib": ["DOM", "es2021"],
+		"types": ["node"]
 	},
 	"include": ["**/*.ts", "**/*.tsx"]
 }
