@@ -9,9 +9,11 @@ import {
 
 const createPlugin = () => {
 	let rebuilds = 0;
+	const renamedFolders: string[] = [];
 	const plugin = {
 		vaultProperties: {
 			rebuildIndex: () => rebuilds++,
+			renameFolder: (oldPath: string) => renamedFolders.push(oldPath),
 			removeFile: () => assert.fail("folder delete used file removal"),
 			renameFile: () => assert.fail("folder rename used file remapping"),
 		},
@@ -19,11 +21,12 @@ const createPlugin = () => {
 	return {
 		plugin,
 		getRebuilds: () => rebuilds,
+		getRenamedFolders: () => renamedFolders,
 	};
 };
 
-test("rebuilds descendant paths after a folder rename", () => {
-	const { plugin, getRebuilds } = createPlugin();
+test("moves descendant paths after a folder rename", () => {
+	const { plugin, getRebuilds, getRenamedFolders } = createPlugin();
 	const folder = new TFolder();
 	folder.path = "Projects/New";
 
@@ -34,7 +37,8 @@ test("rebuilds descendant paths after a folder rename", () => {
 	);
 
 	assert.equal(changed, true);
-	assert.equal(getRebuilds(), 1);
+	assert.equal(getRebuilds(), 0);
+	assert.deepEqual(getRenamedFolders(), ["Projects/Old"]);
 });
 
 test("removes descendant paths after a folder delete", () => {

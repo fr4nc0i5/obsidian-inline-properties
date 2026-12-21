@@ -25,8 +25,9 @@ export const updateIndexAfterVaultRename = (
 ): boolean => {
 	if (file instanceof TFolder) {
 		// Descendant TFile objects now have new paths while the Map and candidate
-		// keys still use the old prefix. A rebuild updates all descendants at once.
-		plugin.vaultProperties.rebuildIndex();
+		// keys still use the old prefix. Move each entry, keeping its properties,
+		// because the metadata cache may not have caught up with the new paths.
+		plugin.vaultProperties.renameFolder(oldPath);
 		return true;
 	}
 	if (

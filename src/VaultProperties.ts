@@ -87,23 +87,39 @@ export default class VaultProperties {
 	}
 
 	renameFile(file: TFile, oldPath: string) {
+		const previousProperties = this.files.get(oldPath)?.properties;
 		this.removeFile(oldPath);
-		if (file.extension === "md") {
-			this.indexFile(file);
+		if (file.extension !== "md") {
+			return;
 		}
-		if (
-			file.extension === "md" &&
-			this.app.workspace.getActiveFile()?.path === file.path
-		) {
-			this.updateLocalProperties(file);
+		// A rename never changes content, and Obsidian fires no metadata
+		// "changed" event for it. The cache may not hold the new path yet, so
+		// keep the properties already indexed under the old path.
+		const properties = this.app.metadataCache.getFileCache(file)
+			? this.getMarkdownProperties(file)
+			: previousProperties ?? {};
+		this.indexFile(file, properties);
+		if (this.app.workspace.getActiveFile()?.path === file.path) {
+			this.updateLocalProperties(file, properties);
 		}
 	}
 
-	updateLocalProperties(file?: TFile) {
+	renameFolder(oldFolderPath: string) {
+		const oldPrefix = `${oldFolderPath}/`;
+		// The TFile objects already carry their new paths; the Map keys don't.
+		const moved = [...this.files.entries()].filter(([path]) =>
+			path.startsWith(oldPrefix)
+		);
+		for (const [oldPath, { file }] of moved) {
+			this.renameFile(file, oldPath);
+		}
+	}
+
+	updateLocalProperties(file?: TFile, properties?: Properties) {
 		const activeFile = file ?? this.app.workspace.getActiveFile();
 		this.localFilePath = activeFile?.path;
 		this.localProperties = activeFile
-			? this.getMarkdownProperties(activeFile)
+			? properties ?? this.getMarkdownProperties(activeFile)
 			: undefined;
 		this.localKeys.clear();
 		this.localCandidateKeys = [];
@@ -241,11 +257,13 @@ export default class VaultProperties {
 		return value ? trancateString(stringifyIfObj(value), 50) : "no value";
 	}
 
-	private indexFile(file: TFile) {
+	private indexFile(
+		file: TFile,
+		properties: Properties = this.getMarkdownProperties(file)
+	) {
 		if (this.files.has(file.path)) {
 			this.removeFile(file.path);
 		}
-		const properties = this.getMarkdownProperties(file);
 		const candidateKeys: string[] = [];
 		let propertyCount = 0;
 
